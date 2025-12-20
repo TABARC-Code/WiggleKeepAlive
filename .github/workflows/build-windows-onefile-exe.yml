@@ -1,0 +1,54 @@
+name: Build Windows onefile EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build onefile exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name WiggleKeepAlive `
+            --icon assets/icon.ico `
+            --add-data "assets;assets" `
+            -m wigglekeepalive
+
+      - name: Sign exe (optional)
+        if: ${{ secrets.CERT_PFX_BASE64 != '' && secrets.CERT_PASSWORD != '' }}
+        shell: pwsh
+        run: |
+          $pfxBytes = [Convert]::FromBase64String("${{ secrets.CERT_PFX_BASE64 }}")
+          [IO.File]::WriteAllBytes("codesign.pfx", $pfxBytes)
+
+          & signtool sign /fd SHA256 /f "codesign.pfx" /p "${{ secrets.CERT_PASSWORD }}" `
+            /tr http://timestamp.digicert.com /td SHA256 `
+            "dist/WiggleKeepAlive.exe"
+
+          & signtool verify /pa /v "dist/WiggleKeepAlive.exe"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiggleKeepAlive-onefile-windows
+          path: dist/WiggleKeepAlive.exe
